@@ -1,116 +1,121 @@
-import json,os,urllib.request as u,urllib.error as ue
-ST=[]
-for s in range(32):
- r,f=s>>2,(s&3)*2+(s>>2&1);a=[]
- for dr,df in((1,-1),(1,1),(-1,-1),(-1,1)):
-  r1,f1=r+dr,f+df;a.append(r1*4+f1//2 if 0<=r1<8 and 0<=f1<8 else -1)
- ST.append(a)
-JM=[[ST[ST[s][d]][d]if ST[s][d]>=0 else -1 for d in range(4)]for s in range(32)]
-MP=(-1,8,4,8,0,0,0,-1,1,5,5,2,4,7,7,3,6,10,10,7,11,14,14,10,15,16,16,16,0,0,0,-1)
-KP=(-6,0,3,-3,0,6,3,-3,0,6,9,3,6,12,9,3,3,9,12,6,3,9,6,0,-3,3,6,0,-3,3,0,-6)
-M=100000;TT={};ND=0;SP=0;CAP=0
-class X(Exception):pass
-def bits(x):
- while x:b=x&-x;yield b.bit_length()-1;x^=b
-def J(st,sq,k,D,occ,th,t,sd,o):
- cw=(0xF0000000,15)[sd];an=0
- for d in D:
-  if (md:=ST[sq][d])<0 or not th>>md&1 or (l:=JM[sq][d])<0 or occ>>l&1:continue
-  an=1;t2=t|1<<md
-  if not k and cw>>l&1:o.append((st,l,t2,1))
-  else:J(st,l,k,D,occ&~(1<<md),th&~(1<<md),t2,sd,o)
- if not an and t:o.append((st,sq,t,0))
-def G(B,W,K,s):
- us,th=(B,W)if s==0 else(W,B);occ=B|W;o=[];stp=[]
- for sq in bits(us):
-  k=K>>sq&1;D=(0,1,2,3)if k else(0,1)if s==0 else(2,3)
-  J(sq,sq,k,D,occ&~(1<<sq),th,0,s,o)
-  for d in D:
-   if (t:=ST[sq][d])>=0 and not occ>>t&1:stp.append((sq,t,0,0 if k else 1 if(s==0 and t>=28)or(s==1 and t<4)else 0))
- return o or stp
-def MK(B,W,K,s,v):
- f,t,cp,cr=v;fb=1<<f;tb=1<<t;A=[B,W];A[s]=A[s]&~fb|tb;A[1-s]&=~cp;B,W=A
- K&=~cp
- if K&fb:K=K&~fb|tb
- elif cr:K|=tb
- return B,W,K
-def EV(B,W,K):
- mt=0;ps=0
- for bb,sg in((B,1),(W,-1)):
-  for i in bits(bb):
-   if K>>i&1:mt+=sg*175;ps+=sg*KP[i]
-   else:mt+=sg*100;ps+=sg*MP[i if sg>0 else 31-i]
- ps+=10*((K&W)>>31-(K&B&1))
- return mt+ps+int(mt*(24-(B|W).bit_count())/96)
-def S(B,W,K,s,q,d,a,b,p):
- global ND
- ND+=1
- if ND>CAP:raise X
+import os,json
+from http.client import HTTPConnection as HC
+def nb(s,d,k):
+ r=s>>2;f=((s&3)<<1)|(r&1)
+ r+=(1,1,-1,-1)[d]*k;f+=(-1,1,-1,1)[d]*k
+ return r*4+(f>>1) if 0<=r<8 and 0<=f<8 else -1
+ST=[[nb(s,d,1) for d in range(4)] for s in range(32)]
+JP=[[nb(s,d,2) for d in range(4)] for s in range(32)]
+NM=['abcdefgh'[((s&3)<<1)|((s>>2)&1)]+str((s>>2)+1) for s in range(32)]
+def cr(sd,sq):
+ return sq>=28 if sd==0 else sq<4
+def gen(B,W,K,side):
+ us=B if side==0 else W;them=W if side==0 else B;al=B|W
+ caps=[];m=us
+ while m:
+  sq=(m&-m).bit_length()-1;m&=m-1
+  king=(K>>sq)&1;occ=al^(1<<sq)
+  def dfs(cur,th,oc,path,cm):
+   ay=0
+   for d in ((0,1,2,3) if king else (side*2,side*2+1)):
+    mid=ST[cur][d];land=JP[cur][d]
+    if land<0 or (oc>>land)&1 or not (th>>mid)&1:continue
+    ay=1;nth=th^(1<<mid);noc=oc^(1<<mid)
+    if not king and cr(side,land):caps.append((path+(land,),cm|(1<<mid),1))
+    else:dfs(land,nth,noc,path+(land,),cm|(1<<mid))
+   if not ay and cm:caps.append((path,cm,0))
+  dfs(sq,them,occ,(sq,),0)
+ if caps:return caps
+ out=[];m=us
+ while m:
+  sq=(m&-m).bit_length()-1;m&=m-1
+  king=(K>>sq)&1
+  for d in ((0,1,2,3) if king else (side*2,side*2+1)):
+   to=ST[sq][d]
+   if to>=0 and not (al>>to)&1:out.append(((sq,to),0,not king and cr(side,to)))
+ return out
+def do(B,W,K,side,mv):
+ path,cm,cr_=mv;frm,to=path[0],path[-1]
+ if side==0:B=B^(1<<frm)^(1<<to);W&=~cm
+ else:W=W^(1<<frm)^(1<<to);B&=~cm
+ wk=(K>>frm)&1;K&=~cm&~(1<<frm)
+ if wk or cr_:K|=1<<to
+ return B,W,K,side^1
+def ev(B,W,K,side):
+ s=100*((B&~K).bit_count()-(W&~K).bit_count())+175*((B&K).bit_count()-(W&K).bit_count())
+ s+=15*((W&K&(1|(1<<31))).bit_count()-(B&K&(1|(1<<31))).bit_count())
+ for m,sg in((B&~K,1),(W&~K,-1)):
+  while m:
+   q=(m&-m).bit_length()-1;m&=m-1;r=q>>2
+   s+=sg*(3*(r if sg>0 else 7-r)+(6 if r==7*(sg<0) else 0))
+ return s if side==0 else -s
+MATE=100000;TT={};KL={};ND=[0];BUD=[14000]
+class Abort(Exception):pass
+def neg(B,W,K,side,dp,a,b,ply,q):
+ ND[0]+=1
+ if ND[0]>BUD[0]:raise Abort
  if q>=40:return 0
- ms=G(B,W,K,s)
- if not ms:return -M+p
- if d<=0 and not ms[0][2]:
-  e=EV(B,W,K);return e if s==0 else-e
- ky=B|W<<32|K<<64|s<<96|q<<97;en=TT.get(ky);tm=en[3]if en else None
- if en and en[0]>=d:
-  v=en[1]
-  if en[2]==0 or en[2]==1 and v>=b or en[2]==2 and v<=a:return v
- km=KL.get(p)
- ms.sort(key=lambda v:(1<<30)if v==tm else(1<<29)+v[2].bit_count()*4+(v[2]&K).bit_count()*16+v[3]if v[2]else 1<<28 if v[3]else 1<<27 if v==km else(1<<26)+HS[s*1024+v[0]*32+v[1]],reverse=True)
- a0=a;bs=-M-1;bm=ms[0];fi=1
- for v in ms:
-  B2,W2,K2=MK(B,W,K,s,v);nq=0 if v[2]else q+1
-  if fi:sc=-S(B2,W2,K2,s^1,nq,d-1,-b,-a,p+1);fi=0
-  else:
-   sc=-S(B2,W2,K2,s^1,nq,d-1,-a-1,-a,p+1)
-   if a<sc<b:sc=-S(B2,W2,K2,s^1,nq,d-1,-b,-a,p+1)
-  if sc>bs:bs=sc;bm=v
+ ms=gen(B,W,K,side)
+ if not ms:return -MATE+ply
+ cap=ms[0][1]!=0
+ if dp<=0 and not cap:return ev(B,W,K,side)
+ key=(B,W,K,side,q);hit=TT.get(key);ttm=None
+ if hit:
+  ttm=hit[3]
+  if hit[0]>=dp:
+   sc,fl=hit[1],hit[2]
+   if fl==0 or (fl==1 and sc>=b) or (fl==2 and sc<=a):return sc
+ ms.sort(key=lambda mv:(3,0,0) if ttm is not None and mv[0]==ttm else (2,(mv[1]&K).bit_count()*2+mv[1].bit_count(),len(mv[0])) if mv[1] else (1,0,0) if KL.get(ply)==mv[0] else (0,0,0),reverse=True)
+ a0=a;best=-10**9;bm=ms[0][0]
+ for mv in ms:
+  nB,nW,nK,ns=do(B,W,K,side,mv)
+  sc=-neg(nB,nW,nK,ns,dp-1,-b,-a,ply+1,0 if mv[1] else q+1)
+  if sc>best:best,bm=sc,mv[0]
   if sc>a:a=sc
   if a>=b:
-   if not v[2]and not v[3]:KL[p]=v;HS[s*1024+v[0]*32+v[1]]+=d*d
+   if not mv[1]:KL[ply]=mv[0]
    break
- TT[ky]=(d,bs,2 if bs<=a0 else 1 if bs>=b else 0,bm)
- return bs
-def C(B,W,K,s,q):
- ms=G(B,W,K,s)
- if len(ms)<=1:return ms[0]if ms else None
- global ND,CAP,SP,KL,HS
- pc=(B|W).bit_count();CAP=28000 if pc<=8 else 18000 if pc<=14 else 14000
- CAP//=2**((SP>11e6)+(SP>14e6))
- ND=0;KL={};HS=[0]*2048;bs=ms[0];d=1
- ky=B|W<<32|K<<64|s<<96|q<<97
- while d<=40:
-  try:sc=S(B,W,K,s,q,d,-M-1,M+1,0)
-  except X:break
-  e=TT.get(ky)
-  if e:bs=e[3]
-  if sc>=M-1000:break
+ TT[key]=(dp,best,0 if a0<best<b else (1 if best>=b else 2),bm)
+ return best
+def choose(B,W,K,side,q):
+ ms=gen(B,W,K,side)
+ if len(ms)==1:return ms[0]
+ pc=(B|W).bit_count()
+ BUD[0]=14000 if pc>16 else 18000 if pc>8 else 28000
+ TT.clear();KL.clear();ND[0]=0
+ ms.sort(key=lambda m:(m[1].bit_count(),len(m[0])),reverse=True)
+ best=ms[0];d=1
+ while d<=32:
+  try:
+   a=-MATE-1;cur=None
+   for mv in ms:
+    nB,nW,nK,ns=do(B,W,K,side,mv)
+    sc=-neg(nB,nW,nK,ns,d-1,-MATE-1,-a,1,0 if mv[1] else q+1)
+    if sc>a:a,cur=sc,mv
+   best=cur
+   if a>=MATE-100:break
+  except Abort:break
   d+=1
- SP+=ND
- return bs
-def P(pos):
- f=pos.split();z=f[0]
- B=sum(1<<i for i,c in enumerate(z)if c in"bB")
- W=sum(1<<i for i,c in enumerate(z)if c in"wW")
- K=sum(1<<i for i,c in enumerate(z)if c in"BW")
- return B,W,K,0 if f[1]=="b"else 1,int(f[2])
-def KY(tx):
- ix=[(int(tx[i+1])-1)*4+(ord(tx[i])-97)//2 for i in range(0,len(tx),2)];cp=0
- for x,y in zip(ix,ix[1:]):
-  if abs(x//4-y//4)==2:
-   fx=(x&3)*2+(x>>2&1);fy=(y&3)*2+(y>>2&1);cp|=1<<((x//4+y//4)//2*4+(fx+fy)//4)
- return ix[0],ix[-1],cp
-def run():
- uu=os.environ["MAKEFUN_ENV_URL"]
- def post(pth,body):
-  rq=u.Request(uu+pth,data=json.dumps(body).encode(),headers={"content-type":"application/json"})
-  with u.urlopen(rq)as rs:return json.load(rs)
+ return best
+def main():
+ hp=os.environ['MAKEFUN_ENV_URL'].split('://')[1].split(':')
+ cn=HC(hp[0],int(hp[1]) if len(hp)>1 else 80)
+ def post(path,obj):
+  cn.request('POST',path,json.dumps(obj))
+  r=cn.getresponse();return json.loads(r.read())
+ ans=post('/game',{})
  while 1:
-  g=post("/game",{})
-  if g["status"]=="done":break
-  while g["status"]=="your_move":
-   B,W,K,s,q=P(g["position"]);v=C(B,W,K,s,q)
-   tx=next((t for t in g["legal_moves"]if KY(t)==(v[0],v[1],v[2])),g["legal_moves"][0])
-   try:g=post("/move",{"game":g["game"],"move":tx})
-   except ue.HTTPError:g=post("/move",{"game":g["game"],"move":g["legal_moves"][0]})
-if __name__=="__main__":run()
+  st=ans.get('status')
+  if st=='done':break
+  if st!='your_move':ans=post('/game',{});continue
+  p=ans['position'].split();B=W=K=0
+  for i,ch in enumerate(p[0]):
+   if ch=='b':B|=1<<i
+   elif ch=='B':B|=1<<i;K|=1<<i
+   elif ch=='w':W|=1<<i
+   elif ch=='W':W|=1<<i;K|=1<<i
+  mv=choose(B,W,K,0 if p[1]=='b' else 1,int(p[2]))
+  t=''.join(NM[q] for q in mv[0])
+  if t not in ans['legal_moves']:t=ans['legal_moves'][0]
+  ans=post('/move',{'game':ans['game'],'move':t})
+if os.environ.get('MAKEFUN_ENV_URL'):main()
