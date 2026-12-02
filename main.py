@@ -4,13 +4,12 @@ def nb(s,d,k):
  r=s>>2;f=((s&3)<<1)|(r&1)
  r+=(1,1,-1,-1)[d]*k;f+=(-1,1,-1,1)[d]*k
  return r*4+(f>>1) if 0<=r<8 and 0<=f<8 else -1
-ST=[[nb(s,d,1) for d in range(4)] for s in range(32)]
-JP=[[nb(s,d,2) for d in range(4)] for s in range(32)]
+ST,JP=[[[nb(s,d,k) for d in range(4)] for s in range(32)] for k in(1,2)]
 NM=['abcdefgh'[((s&3)<<1)|((s>>2)&1)]+str((s>>2)+1) for s in range(32)]
 def cr(sd,sq):
  return sq>=28 if sd==0 else sq<4
 def gen(B,W,K,side):
- us=B if side==0 else W;them=W if side==0 else B;al=B|W
+ p=(B,W);us=p[side];them=p[side^1];al=B|W
  caps=[];m=us
  while m:
   sq=(m&-m).bit_length()-1;m&=m-1
@@ -43,7 +42,7 @@ def do(B,W,K,side,mv):
  return B,W,K,side^1
 def ev(B,W,K,side):
  s=100*((B&~K).bit_count()-(W&~K).bit_count())+175*((B&K).bit_count()-(W&K).bit_count())
- s+=15*((W&K&(1|(1<<31))).bit_count()-(B&K&(1|(1<<31))).bit_count())
+ s+=15*((W&K&0x80000001).bit_count()-(B&K&0x80000001).bit_count())
  for m,sg in((B&~K,1),(W&~K,-1)):
   while m:
    q=(m&-m).bit_length()-1;m&=m-1;r=q>>2
@@ -57,9 +56,10 @@ def neg(B,W,K,side,dp,a,b,ply,q):
  if q>=40:return 0
  ms=gen(B,W,K,side)
  if not ms:return -MATE+ply
+ if len(ms)==1:dp+=1
  cap=ms[0][1]!=0
  if dp<=0 and not cap:return ev(B,W,K,side)
- key=(B,W,K,side,q);hit=TT.get(key);ttm=None
+ key=(B,W,K,side,q if q+dp>=40 else 0);hit=TT.get(key);ttm=None
  if hit:
   ttm=hit[3]
   if hit[0]>=dp:
@@ -81,7 +81,7 @@ def choose(B,W,K,side,q):
  ms=gen(B,W,K,side)
  if len(ms)==1:return ms[0]
  pc=(B|W).bit_count()
- BUD[0]=14000 if pc>16 else 18000 if pc>8 else 28000
+ BUD[0]=14000 if pc>16 else 16000 if pc>8 else 22000
  TT.clear();KL.clear();ND[0]=0
  ms.sort(key=lambda m:(m[1].bit_count(),len(m[0])),reverse=True)
  best=ms[0];d=1
